@@ -1,4 +1,4 @@
-﻿# Build do WacOS (a única edição: o C++ saiu do repositório, a história dele fica na tag cpp-final; não usa o
+# Build do WacOS (a única edição: o C++ saiu do repositório, a história dele fica na tag cpp-final; não usa o
 # tools\publicar.ps1 nem bin\). Saída: rust-teste\dist\WacOS-Rust\bin com os mesmos nomes de arquivo do C++, pronta para o instalar-rust.ps1.
 #   powershell -File rust-teste\build-rust.ps1 [-SemRecursos] [-Debug]
 # Passos: 1) ícones e VERSIONINFO pelo tools\recursos.ps1, numa pasta própria (target\res), e o rc do Windows SDK;
@@ -37,13 +37,18 @@ if (-not $SemRecursos) {
     if (-not $rc) { throw 'rc.exe do Windows SDK não encontrado (instale o Windows 10/11 SDK)' }
     $inc = Join-Path (Split-Path (Split-Path (Split-Path $rc.FullName))) '..\Include'
     $ver = $rc.Directory.Parent.Name
-    $incs = @("$inc\$ver\um", "$inc\$ver\shared") | Where-Object { Test-Path $_ }
+    $incs = @("$inc\$ver\um", "$inc\$ver\shared", "$inc\$ver\ucrt", $aqui) | Where-Object { Test-Path $_ }
     Push-Location $res
     try {
         foreach ($f in Get-ChildItem *.rc) {
-            $rcArgs = @('/nologo') + ($incs | ForEach-Object { "/i`"$_`"" }) + @("/fo$($f.BaseName).res", $f.Name)
-            & $rc.FullName @rcArgs | Out-Null
-            if ($LASTEXITCODE) { throw "rc falhou em $($f.Name)" }
+            $rcArgs = @('/nologo')
+            foreach ($dir in $incs) { $rcArgs += @('/I', $dir) }
+            $rcArgs += @('/fo', "$($f.BaseName).res", $f.Name)
+            $out = & $rc.FullName @rcArgs 2>&1
+            if ($LASTEXITCODE) {
+                $out | ForEach-Object { Write-Host $_ }
+                throw "rc falhou em $($f.Name) (exit $LASTEXITCODE)"
+            }
         }
     } finally { Pop-Location }
     $env:WACOS_RES = $res
@@ -129,12 +134,12 @@ robocopy (Join-Path $aqui 'recursos\papeis') (Join-Path $bin 'papeis') /E /R:1 /
 Copy-Item (Join-Path $bin 'WacOSSetup.exe') $dist -Force
 $cpp = Join-Path $env:LOCALAPPDATA 'Programs\WacOS'
 foreach ($d in @(@("$cpp\icones", 'icones'), @("$repo\icones", 'icones'), @("$principal\icones", 'icones'), @("$cpp\sons", 'sons'), @("$cpp\cursor\Leopard", 'cursor-leopard\Leopard'))) {
-    $alvo = Join-Path $dist $d[1]
+    $destDir = Join-Path $dist $d[1]
     if (Test-Path $d[0]) {
-        New-Item -ItemType Directory -Force $alvo | Out-Null
+        New-Item -ItemType Directory -Force $destDir | Out-Null
         # icones\simbolos (os .svg dos SF Symbols da Apple) não vai mais no pacote: os símbolos vêm da SF Pro do
         # usuário ou dos desenhos próprios (comum::simbolo_vetor), mesmo que a instalação antiga ainda tenha a pasta
-        robocopy $d[0] $alvo /E /XO /XD simbolos /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        robocopy $d[0] $destDir /E /XO /XD simbolos /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
     }
 }
 # Limpeza: cada mudança de feature do crate windows gera uma cópia nova (~600 MB) em <perfil>\build\windows\<hash>
